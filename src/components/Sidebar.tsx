@@ -559,9 +559,9 @@ export default function Sidebar({
                         )}
                       </div>
 
-                      {/* Folder Actions */}
-                      {!isEditing && (
-                        <div className="flex items-center gap-1 shrink-0 ml-1 md:opacity-0 md:group-hover/folder:opacity-100 transition-opacity">
+                        {/* Folder Actions (always visible) */}
+                        {!isEditing && (
+                          <div className="flex items-center gap-1 shrink-0 ml-1">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -587,18 +587,18 @@ export default function Sidebar({
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
-                          {folder.isCustom && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setFolderToDelete(folder);
-                              }}
-                              className="p-1 text-stone-400 hover:text-red-600 hover:bg-stone-200/50 rounded-md transition-colors"
-                              title="Delete Folder"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                              id={`delete-folder-${folder.id}`}
+                              aria-label={`Delete folder ${folder.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFolderToDelete(folder);
+                            }}
+                            className="p-1 text-stone-400 hover:text-red-600 hover:bg-stone-200/50 rounded-md transition-colors"
+                            title="Delete Folder"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       )}
                     </div>

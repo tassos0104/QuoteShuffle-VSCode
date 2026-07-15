@@ -31,7 +31,16 @@ export default function App() {
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>("");
 
-  const [addedQuotesHistory, setAddedQuotesHistory] = useState<{ id: string; text: string; author: string; categoryId: string; categoryName?: string; originalFolderId?: string | null; addedAt: number }[]>([]);
+  const [addedQuotesHistory, setAddedQuotesHistory] = useState<{
+    id: string;
+    text: string;
+    author: string;
+    categoryId: string;
+    categoryName?: string;
+    originalFolderId?: string | null;
+    originalFolderName?: string; // Preserve original folder name for accurate restore
+    addedAt: number;
+  }[]>([]);
 
   const [activeTab, setActiveTab] = useState<"player" | "manage" | "admin">("player");
   const [shuffleFavoritesOnly, setShuffleFavoritesOnly] = useState(false);
@@ -640,8 +649,33 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
   };
 
   const handleDeleteFolder = async (folderId: string) => {
-    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    // Capture the folder name before removal so we can backfill it into history for accurate restoration later
+    const folderName = folders.find((f) => f.id === folderId)?.name;
+
     const deletedCatIds = categories.filter((c) => c.folderId === folderId).map((c) => c.id);
+
+    // Backfill originalFolderId and originalFolderName into history for any entries tied to this folder
+    if (folderName) {
+      setAddedQuotesHistory((prev) => {
+        const updated = prev.map((h) => {
+          const belongsToFolder = h.originalFolderId === folderId || deletedCatIds.includes(h.categoryId);
+          if (!belongsToFolder) return h;
+          return {
+            ...h,
+            originalFolderId: h.originalFolderId ?? folderId,
+            originalFolderName: h.originalFolderName ?? folderName,
+          };
+        });
+        try {
+          localStorage.setItem("quote_shuffle_added_history", JSON.stringify(updated));
+        } catch (e) {
+          console.warn("Could not persist backfilled added history to localStorage", e);
+        }
+        return updated;
+      });
+    }
+
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
     setCategories((prev) => prev.filter((c) => c.folderId !== folderId));
     setQuotes((prev) => prev.filter((q) => !deletedCatIds.includes(q.categoryId)));
 
@@ -995,18 +1029,26 @@ const handleAddQuote = async (text: string, author: string, categoryId: string, 
 
     // Record in history
     const categoryName = categories.find(c => c.id === categoryId)?.name;
-setAddedQuotesHistory((prev) => {
-  const entry = {
-    id: newQuote.id,
-    text: newQuote.text,
-    author: newQuote.author,
-    categoryId: newQuote.categoryId,
-    categoryName,
-    originalFolderId: newQuote.originalFolderId, // Store original folder ID in history
-    addedAt: Date.now(),
-  };
-  return [entry, ...prev];
-});
+    const originalFolderName = resolvedOriginalFolderId
+      ? (folders.find(f => f.id === resolvedOriginalFolderId)?.name
+          || (resolvedOriginalFolderId === "forex" ? "FOREX"
+              : resolvedOriginalFolderId === "bible" ? "BIBLE"
+              : undefined))
+      : undefined;
+
+    setAddedQuotesHistory((prev) => {
+      const entry = {
+        id: newQuote.id,
+        text: newQuote.text,
+        author: newQuote.author,
+        categoryId: newQuote.categoryId,
+        categoryName,
+        originalFolderId: newQuote.originalFolderId, // Store original folder ID in history
+        originalFolderName, // Also store original folder name for later accurate restore
+        addedAt: Date.now(),
+      };
+      return [entry, ...prev];
+    });
   };
 
   const handleClearAddedHistory = () => {
@@ -1046,13 +1088,26 @@ setAddedQuotesHistory((prev) => {
       const historyItem = addedQuotesHistory.find((item) => item.id === id);
       if (historyItem) {
         // If folder doesn't exist, prepare it for restoration
-        if (historyItem.originalFolderId && !existingFolderIds.includes(historyItem.originalFolderId) && !restoredFolders.some(f => f.id === historyItem.originalFolderId)) {
-          restoredFolders.push({
-            id: historyItem.originalFolderId,
-            name: "Restored Folder",
-            isCustom: true,
-          });
-        }
+if (
+  historyItem.originalFolderId &&
+  !existingFolderIds.includes(historyItem.originalFolderId) &&
+  !restoredFolders.some(f => f.id === historyItem.originalFolderId)
+) {
+  const fallbackName =
+    historyItem.originalFolderName ||
+    folders.find(f => f.id === historyItem.originalFolderId)?.name ||
+    (historyItem.originalFolderId === "forex"
+      ? "FOREX"
+      : historyItem.originalFolderId === "bible"
+      ? "BIBLE"
+      : "Restored Folder");
+
+  restoredFolders.push({
+    id: historyItem.originalFolderId,
+    name: fallbackName,
+    isCustom: true,
+  });
+}
         // If category doesn't exist, prepare it for restoration
         if (!existingCategoryIds.includes(historyItem.categoryId) && !restoredCategories.some(c => c.id === historyItem.categoryId)) {
           restoredCategories.push({
@@ -1148,9 +1203,17 @@ setAddedQuotesHistory((prev) => {
     // Restore the original folder if it no longer exists
     const originalFolderId = historyItem.originalFolderId;
     if (originalFolderId && !folders.some(f => f.id === originalFolderId)) {
+      // Try to use the original folder name from history; otherwise fall back to known defaults; lastly generic name
+      const originalFolderNameGuess =
+        historyItem.originalFolderName
+        || folders.find(f => f.id === originalFolderId)?.name
+        || (originalFolderId === "forex" ? "FOREX"
+            : originalFolderId === "bible" ? "BIBLE"
+            : "Restored Folder");
+
       const restoredFolder: Folder = {
         id: originalFolderId,
-        name: "Restored Folder",
+        name: originalFolderNameGuess,
         isCustom: true,
       };
       setFolders((prev) => [...prev, restoredFolder]);
