@@ -619,6 +619,16 @@ export default function ShufflePlayer({
   });
   const [isRandomColorsMode, setIsRandomColorsMode] = useState<boolean>(false);
   const [isRandomGradientsMode, setIsRandomGradientsMode] = useState<boolean>(false);
+  const isRandomColorsModeRef = useRef(isRandomColorsMode);
+  const isRandomGradientsModeRef = useRef(isRandomGradientsMode);
+
+  // Sync refs to state values so the random background effect can read them without being in the dependency array
+  useEffect(() => {
+    isRandomColorsModeRef.current = isRandomColorsMode;
+  }, [isRandomColorsMode]);
+  useEffect(() => {
+    isRandomGradientsModeRef.current = isRandomGradientsMode;
+  }, [isRandomGradientsMode]);
   const [selectedGradIndex, setSelectedGradIndex] = useState<number | null>(() => {
     if (zenBgColorProp.startsWith("linear-gradient") && savedGradientsProp) {
       const list = [...savedGradientsProp];
@@ -1752,13 +1762,14 @@ export default function ShufflePlayer({
   }, [initialQuoteId, shufflePool]);
 
   // Dynamic Random Background Color/Gradient handler on transition
+  // Uses refs to read mode flags so the effect only triggers on quote changes, not when the mode toggle changes
   useEffect(() => {
     if (isZenMode && currentQuoteIndex !== -1) {
-      if (isRandomColorsMode) {
+      if (isRandomColorsModeRef.current) {
         const randomColor = getRandomAestheticColor();
         setZenBgColor(randomColor);
         setHexInput(randomColor);
-      } else if (isRandomGradientsMode) {
+      } else if (isRandomGradientsModeRef.current) {
         if (savedGradients.length > 0) {
           const randomIndex = Math.floor(Math.random() * savedGradients.length);
           const grad = savedGradients[randomIndex];
@@ -1771,7 +1782,7 @@ export default function ShufflePlayer({
         }
       }
     }
-  }, [currentQuoteIndex, isZenMode, isRandomColorsMode, isRandomGradientsMode, savedGradients]);
+  }, [currentQuoteIndex, isZenMode, savedGradients]);
 
   // Autoplay handler
   useEffect(() => {
