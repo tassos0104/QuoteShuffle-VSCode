@@ -649,7 +649,11 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
   };
 
   const handleDeleteFolder = async (folderId: string) => {
-    // Capture the folder name before removal so we can backfill it into history for accurate restoration later
+    // Capture snapshots BEFORE deletion for undo
+    const prevQuotesCopy = JSON.parse(JSON.stringify(quotes));
+    const prevCategoriesCopy = JSON.parse(JSON.stringify(categories));
+    const prevFoldersCopy = JSON.parse(JSON.stringify(folders));
+    const prevHistoryCopy = JSON.parse(JSON.stringify(addedQuotesHistory));
     const folderName = folders.find((f) => f.id === folderId)?.name;
 
     const deletedCatIds = categories.filter((c) => c.folderId === folderId).map((c) => c.id);
@@ -691,6 +695,16 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
         setActiveCategoryId("");
       }
     }
+
+    setLastAction({
+      type: "delete",
+      prevQuotes: prevQuotesCopy,
+      prevCategories: prevCategoriesCopy,
+      prevFolders: prevFoldersCopy,
+      prevHistory: prevHistoryCopy,
+      persistUntilNewQuote: true,
+      message: `Deleted folder "${folderName || "Unknown"}" and all its contents. Undo available until you add a new quote.`
+    });
   };
 
   const handleUpdateFolder = async (id: string, name: string) => {
@@ -726,6 +740,11 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
   };
 
   const handleDeleteCategory = async (id: string) => {
+    const prevQuotesCopy = JSON.parse(JSON.stringify(quotes));
+    const prevCategoriesCopy = JSON.parse(JSON.stringify(categories));
+    const prevHistoryCopy = JSON.parse(JSON.stringify(addedQuotesHistory));
+    const catName = categories.find((c) => c.id === id)?.name;
+
     setCategories((prev) => prev.filter((cat) => cat.id !== id));
     setQuotes((prev) => prev.filter((quote) => quote.categoryId !== id));
 
@@ -741,6 +760,15 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
         setActiveCategoryId("");
       }
     }
+
+    setLastAction({
+      type: "delete",
+      prevQuotes: prevQuotesCopy,
+      prevCategories: prevCategoriesCopy,
+      prevHistory: prevHistoryCopy,
+      persistUntilNewQuote: true,
+      message: `Deleted category "${catName || "Unknown"}" and its quotes. Undo available until you add a new quote.`
+    });
   };
 
   const handleToggleShuffle = async (id: string) => {
@@ -823,19 +851,20 @@ if (dbSettings.added_history) setAddedQuotesHistory(dbSettings.added_history);
   const [dragActionMode, setDragActionMode] = useState<"move" | "copy">("move");
 
   const [lastAction, setLastAction] = useState<{
-    type: "move" | "copy";
+    type: "move" | "copy" | "delete";
     prevQuotes: Quote[];
     prevCategories: Category[];
     prevFolders?: Folder[];
     prevHistory: { id: string; text: string; author: string; categoryId: string; categoryName?: string; originalFolderId?: string | null; addedAt: number }[];
+    persistUntilNewQuote?: boolean;
     message: string;
   } | null>(null);
 
   useEffect(() => {
-    if (lastAction) {
+    if (lastAction && !lastAction.persistUntilNewQuote) {
       const timer = setTimeout(() => {
         setLastAction(null);
-      }, 10000); // 10 seconds auto-dismiss
+      }, 10000); // 10 seconds auto-dismiss (only for non-delete actions)
       return () => clearTimeout(timer);
     }
   }, [lastAction]);
@@ -1049,6 +1078,9 @@ const handleAddQuote = async (text: string, author: string, categoryId: string, 
       };
       return [entry, ...prev];
     });
+
+    // Clear any pending undo action when a new quote is added
+    setLastAction(null);
   };
 
   const handleClearAddedHistory = () => {
@@ -1501,9 +1533,15 @@ if (
     setQuotes(lastAction.prevQuotes);
     setCategories(lastAction.prevCategories);
     setAddedQuotesHistory(lastAction.prevHistory);
+    if (lastAction.prevFolders) {
+      setFolders(lastAction.prevFolders);
+    }
     if (session?.user) {
       await syncQuotesToSupabase(lastAction.prevQuotes, session.user.id);
       await syncCategoriesToSupabase(lastAction.prevCategories, session.user.id);
+      if (lastAction.prevFolders) {
+        await syncFoldersToSupabase(lastAction.prevFolders, session.user.id);
+      }
     }
     setLastAction(null);
   };
